@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from app.api.routes import history, jobs, research, tools
 from app.core.config import ModelServiceError
 from app.services.research_jobs import job_store
-from app.storage import get_storage, writer_lease
+from app.storage import close_storage, get_storage, writer_lease
 
 
 @asynccontextmanager
@@ -21,7 +21,7 @@ async def lifespan(app: FastAPI):
             yield
         finally:
             await job_store.shutdown()
-            get_storage.cache_clear()
+            close_storage()
 
 
 app = FastAPI(title="Path of Market 研究服务", version="0.5.0", lifespan=lifespan)

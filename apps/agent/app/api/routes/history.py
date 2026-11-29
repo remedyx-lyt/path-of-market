@@ -21,6 +21,18 @@ def recent_sessions(limit: int = 20):
     return {"sessions": get_storage().sessions.recent(limit)}
 
 
+@router.get("/research/runs")
+def research_runs(target: str = "", status: str = "", kind: str = "", limit: int = 50):
+    """按研究对象 / 状态 / 类型筛选运行记录（SQLite 索引，见 app/storage/research_index.py）。"""
+    return {"runs": get_storage().sessions.index.runs(target=target, status=status, kind=kind, limit=limit)}
+
+
+@router.get("/research/stats")
+def research_stats():
+    """按研究对象汇总次数、token、缓存命中率与平均耗时，以及各工具调用次数。"""
+    return get_storage().sessions.index.stats()
+
+
 @router.get("/research/jobs/{task_id}/discussion")
 def discussion(task_id: UUID):
     result = get_storage().sessions.discussion(str(task_id))

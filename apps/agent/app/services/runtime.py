@@ -27,6 +27,9 @@ class RunLimits:
     compaction_tokens: int = 3500
     report_tokens: int = 14000
     read_characters: int = 26000
+    # 同一份资料同时交给模型阅读的批数。各批笔记互不依赖（map 步骤），实测阅读占首次研究 56% 时间且原为逐批串行；
+    # DeepSeek 按账户的并发上限为 2,500，4 批并发远低于上限。结果仍按原文顺序提交覆盖与笔记。
+    reading_concurrency: int = 4
     max_visual_pages: int = 12
 
     @classmethod

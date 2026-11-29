@@ -106,75 +106,91 @@ class ReadingMixin:
         max_pages, max_characters, splits, transient_retries = 20, self.limits.read_characters, 0, 0
         while cursor is not None:
             self.check_budget()
-            batch = await self.raw_tool(
-                "read_document_batch", {"documentId": identifier, **cursor, "maxPages": max_pages, "maxCharacters": max_characters}
-            )
+            # 阅读窗口：切批是本地操作，先从当前游标连续切出最多 reading_concurrency 批，各批笔记互不依赖，同时交给模型
+            # （map-reduce 的 map 步骤）。结果仍按原文顺序逐批提交，覆盖、游标与笔记顺序和串行时一致。
+            window, ahead = [], cursor
+            while ahead is not None and len(window) < max(1, self.limits.reading_concurrency):
+                batch = await self.raw_tool(
+                    "read_document_batch", {"documentId": identifier, **ahead, "maxPages": max_pages, "maxCharacters": max_characters}
+                )
+                window.append((ahead, batch))
+                ahead = batch["nextCursor"]
             progress = self.coverage[identifier]
             progress["nextCursor"] = cursor
-            progress["returnedCharacters"] += sum(len(p["text"]) for p in batch["pages"])
-            first, last = batch["pages"][0]["page"], batch["pages"][-1]["page"]
-            self.job.emit(
-                "reading_batch", f"{metadata['title']}：阅读第 {first}–{last} 页", sourceId=identifier, firstPage=first, lastPage=last
-            )
-            try:
-                note = await self.batch_note(identifier, metadata, batch, cursor, file_sha256, cache)
-            except (ModelServiceError, ToolError) as error:
-                # 密钥/余额等全局错误不能伪装成资料缺口；只隔离本批的格式、截断与临时调用故障。
-                if isinstance(error, ModelServiceError) and error.code not in {
-                    "MODEL_INVALID_RESPONSE", "MODEL_TIMEOUT", "MODEL_UNAVAILABLE", "MODEL_UPSTREAM_ERROR"
-                }:
-                    raise
-                length = isinstance(error, ModelServiceError) and getattr(error, "finish_reason", None) == "length"
-                invalid_note = isinstance(error, ToolError) and error.code == "READING_NOTE_INVALID"
-                characters = sum(len(p["text"]) for p in batch["pages"])
-                if (length or invalid_note) and characters > 1000:
-                    splits += 1
-                    max_pages = max(1, len(batch["pages"]) // 2)
-                    max_characters = max(1000, min(max_characters // 2, characters // 2))
-                    self.job.emit(
-                        "reading_batch_split", f"第 {first}–{last} 页阅读记录未完成，缩小批次后从原位置重读",
-                        sourceId=identifier, firstPage=first, lastPage=last, nextCursor=cursor,
-                        maxPages=max_pages, maxCharacters=max_characters, attempt=splits,
-                    )
-                    continue
-                if isinstance(error, ModelServiceError) and error.code in {
-                    "MODEL_TIMEOUT", "MODEL_UNAVAILABLE", "MODEL_UPSTREAM_ERROR"
-                } and transient_retries < 1:
-                    transient_retries += 1
-                    self.job.emit(
-                        "reading_batch_retry", f"第 {first}–{last} 页调用暂未完成，从同一位置重试", sourceId=identifier,
-                        errorCode=error.code, nextCursor=cursor,
-                    )
-                    await asyncio.sleep(0.5)
-                    continue
+            for _, batch in window:
+                progress["returnedCharacters"] += sum(len(p["text"]) for p in batch["pages"])
+                first, last = batch["pages"][0]["page"], batch["pages"][-1]["page"]
                 self.job.emit(
-                    "reading_batch_failed", f"第 {first}–{last} 页尚未读完，已保留成功范围，可接续补读",
-                    sourceId=identifier, firstPage=first, lastPage=last, errorCode=error.code, nextCursor=cursor,
+                    "reading_batch", f"{metadata['title']}：阅读第 {first}–{last} 页", sourceId=identifier, firstPage=first, lastPage=last
                 )
-                raise ToolError(
-                    "READING_BATCH_FAILED", "本批阅读未完成，未计入已读覆盖；可用 full 从失败位置接续，不必重读已完成范围。",
-                    {"sourceId": identifier, "cause": error.code, "nextCursor": cursor, "coverage": progress.copy()},
-                ) from None
-            self.notes[identifier].append(note.model_dump())
-            progress["processedCharacters"] += sum(len(p["text"]) for p in batch["pages"])
-            progress["processedPages"] = sorted(set(progress["processedPages"]) | {p["page"] for p in batch["pages"] if p["pageComplete"]})
-            progress["emptyTextPages"] = sorted(
-                set(progress["emptyTextPages"]) | {p["page"] for p in batch["pages"] if p["textStatus"] != "extracted"}
+            results = await asyncio.gather(
+                *(self.batch_note(identifier, metadata, batch, batch_cursor, file_sha256, cache) for batch_cursor, batch in window),
+                return_exceptions=True,
             )
-            progress["batches"] += 1
-            cursor = batch["nextCursor"]
-            splits, transient_retries = 0, 0
-            progress["nextCursor"] = cursor
-            progress["textComplete"] = (
-                cursor is None and len(progress["processedPages"]) == progress["pageCount"] and not progress["emptyTextPages"]
-            )
-            update_reading_complete(progress)
-            self.job.emit(
-                "reading_processed",
-                f"{metadata['title']}：已处理 {len(progress['processedPages'])}/{progress['pageCount']} 页文本",
-                sourceId=identifier,
-            )
-            self.checkpoint()
+            for (batch_cursor, batch), note in zip(window, results):
+                if isinstance(note, BaseException):
+                    error = note
+                    # 取消、预算停止等不是本批问题，照常向上抛；之前已按顺序提交的批次保留。
+                    if not isinstance(error, (ModelServiceError, ToolError)):
+                        raise error
+                    first, last = batch["pages"][0]["page"], batch["pages"][-1]["page"]
+                    # 密钥/余额等全局错误不能伪装成资料缺口；只隔离本批的格式、截断与临时调用故障。
+                    if isinstance(error, ModelServiceError) and error.code not in {
+                        "MODEL_INVALID_RESPONSE", "MODEL_TIMEOUT", "MODEL_UNAVAILABLE", "MODEL_UPSTREAM_ERROR"
+                    }:
+                        raise error
+                    length = isinstance(error, ModelServiceError) and getattr(error, "finish_reason", None) == "length"
+                    invalid_note = isinstance(error, ToolError) and error.code == "READING_NOTE_INVALID"
+                    characters = sum(len(p["text"]) for p in batch["pages"])
+                    if (length or invalid_note) and characters > 1000:
+                        # 从失败批的游标缩批重读；窗口里排在它后面、已成功的批次已写入阅读缓存，同样切分时可直接复用。
+                        splits += 1
+                        max_pages = max(1, len(batch["pages"]) // 2)
+                        max_characters = max(1000, min(max_characters // 2, characters // 2))
+                        self.job.emit(
+                            "reading_batch_split", f"第 {first}–{last} 页阅读记录未完成，缩小批次后从原位置重读",
+                            sourceId=identifier, firstPage=first, lastPage=last, nextCursor=batch_cursor,
+                            maxPages=max_pages, maxCharacters=max_characters, attempt=splits,
+                        )
+                        break
+                    if isinstance(error, ModelServiceError) and error.code in {
+                        "MODEL_TIMEOUT", "MODEL_UNAVAILABLE", "MODEL_UPSTREAM_ERROR"
+                    } and transient_retries < 1:
+                        transient_retries += 1
+                        self.job.emit(
+                            "reading_batch_retry", f"第 {first}–{last} 页调用暂未完成，从同一位置重试", sourceId=identifier,
+                            errorCode=error.code, nextCursor=batch_cursor,
+                        )
+                        await asyncio.sleep(0.5)
+                        break
+                    self.job.emit(
+                        "reading_batch_failed", f"第 {first}–{last} 页尚未读完，已保留成功范围，可接续补读",
+                        sourceId=identifier, firstPage=first, lastPage=last, errorCode=error.code, nextCursor=batch_cursor,
+                    )
+                    raise ToolError(
+                        "READING_BATCH_FAILED", "本批阅读未完成，未计入已读覆盖；可用 full 从失败位置接续，不必重读已完成范围。",
+                        {"sourceId": identifier, "cause": error.code, "nextCursor": batch_cursor, "coverage": progress.copy()},
+                    ) from None
+                self.notes[identifier].append(note.model_dump())
+                progress["processedCharacters"] += sum(len(p["text"]) for p in batch["pages"])
+                progress["processedPages"] = sorted(set(progress["processedPages"]) | {p["page"] for p in batch["pages"] if p["pageComplete"]})
+                progress["emptyTextPages"] = sorted(
+                    set(progress["emptyTextPages"]) | {p["page"] for p in batch["pages"] if p["textStatus"] != "extracted"}
+                )
+                progress["batches"] += 1
+                cursor = batch["nextCursor"]
+                splits, transient_retries = 0, 0
+                progress["nextCursor"] = cursor
+                progress["textComplete"] = (
+                    cursor is None and len(progress["processedPages"]) == progress["pageCount"] and not progress["emptyTextPages"]
+                )
+                update_reading_complete(progress)
+                self.job.emit(
+                    "reading_processed",
+                    f"{metadata['title']}：已处理 {len(progress['processedPages'])}/{progress['pageCount']} 页文本",
+                    sourceId=identifier,
+                )
+                self.checkpoint()
 
     async def read_scanned_pages(self, identifier):
         progress = self.coverage[identifier]

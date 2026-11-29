@@ -198,10 +198,10 @@ class RunnerFixture:
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        from app.storage import get_storage
+        from app.storage import close_storage
         self.enterContext(patch.dict(os.environ, {"SESSIONS_DIR": str(Path(self.tmp.name) / "sessions")}))
-        get_storage.cache_clear()
-        self.addCleanup(get_storage.cache_clear)
+        close_storage()
+        self.addCleanup(close_storage)
         self.tools = make_tools(self.tmp.name)
 
     def runner(self, model=None, *, limits=None, **request):

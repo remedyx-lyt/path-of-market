@@ -35,3 +35,7 @@
 2026-11-18 上述三项均已通过。Python 全量离线测试通过 219 项，包含本阶段新增的 12 项存储测试。
 
 2026-11-22 公开 API、Agent 事件、接续与记忆工具已接到同一份存储。
+
+## SQLite 查询索引（2026-11-29）
+
+`storage/sessions/research-index.sqlite3` 由 [research_index.py](../apps/agent/app/storage/research_index.py) 维护，是 JSONL 的可重建投影：research_runs（每次研究、接续、追问的状态与用量）、run_sources（引用来源）、tool_calls（工具调用）。`SessionStore.append` 写盘成功后同步；表结构版本不符时启动重建；删除该文件后重启即可从 JSONL 重新生成。接口：`GET /api/research/runs?target=&status=&kind=&limit=`、`GET /api/research/stats`。

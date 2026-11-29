@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.core.config import PROJECT_ROOT
 from app.storage.memory import MemoryStore
+from app.storage.research_index import ResearchIndex
 from app.storage.sessions import SessionStore
 
 
@@ -34,4 +35,16 @@ def writer_lease():
 
 @cache
 def get_storage() -> MemoryStore:
-    return MemoryStore(SessionStore(sessions_directory()))
+    directory = sessions_directory()
+    index = ResearchIndex(directory / "research-index.sqlite3")
+    sessions = SessionStore(directory, index=index)
+    if index.needs_rebuild():  # 首次启用或表结构升级：从 JSONL 重建，JSONL 是事实来源
+        index.rebuild(sessions)
+    return MemoryStore(sessions)
+
+
+def close_storage():
+    """关闭 SQLite 索引连接再清掉缓存（Windows 上连接未关时数据库文件无法删除或移动）。"""
+    if get_storage.cache_info().currsize:
+        get_storage().sessions.index.close()
+    get_storage.cache_clear()

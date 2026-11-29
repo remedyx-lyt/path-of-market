@@ -230,3 +230,13 @@ Java `ResearchMemoryStore`保存在已忽略的`sessions/memory/user.json`，临
 - 采用的机制：照 Pi 的“同一 Chat Completions 客户端 + 每家服务商一份差异档案”。`core/config.py` 的 `PROVIDERS`（deepseek / openai / openai-compatible）定义默认地址、输出上限参数名、思考参数写法与视觉名单；`model_client.provider_options` 按档案发参数，`usage_counts` 把 OpenAI 缓存字段换算成统一的命中/未命中。研究流程、工具与会话协议不变。
 - 业务适配：DeepSeek 请求参数与阅读缓存键完全不变（缓存键只对非 DeepSeek 加服务商与地址，避免同名模型混用笔记）；报告 `run.provider` 记录服务商；接续沿用检查点里的模型与地址校验。
 - 未做：Responses 适配器（OpenAI 旗舰模型推理+调工具）、Anthropic 原生接口、真实 OpenAI 调用（用户暂无密钥）。只做了本地模拟服务的请求/工具调用/流式往返与 DeepSeek 真实短调用；其他服务商的实际效果与提示词适配未验证。
+
+## 2026-11-29：并行阅读窗口与 SQLite 查询索引
+
+用户问能否像别的项目那样做 Skill 树、工具树来提速，并要求项目接入数据库。
+
+- **先量再改**：宁德时代首次研究 1,201 秒中，阅读原文 121 次调用共 677 秒（56%），且逐批串行；读研究方法只占 26 秒（2%）。项目的 Skill 已是 Anthropic Agent Skills 的渐进式披露（目录常驻、正文按需读，见[官方说明](https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills)），工具也只有 11 个，因此 Skill 树 / 工具树对速度无实质帮助，未做。
+- **采用的机制**：长文档总结的 map-reduce（[LangChain 说明](https://python.langchain.com/docs/how_to/summarize_map_reduce)）：各段独立总结、并行执行。本项目每批阅读笔记只总结本批原文（这也是笔记可跨研究复用的前提），切批是本地操作，所以 `read_all_batches` 先从当前游标切出最多 `RunLimits.reading_concurrency`（默认 4）批，`asyncio.gather` 同时交给模型，再按原文顺序逐批提交覆盖、游标与笔记。DeepSeek 按账户的并发上限为 2,500（[官方](https://api-docs.deepseek.com/quick_start/rate_limit/)），4 远低于上限。
+- **失败语义不变**：窗口内某批失败时，之前的批次已提交；缩批或临时重试都从失败批的游标重来，窗口里排在后面、已成功的批次已写入阅读缓存，同样切分时直接复用（测试 `test_parallel_reading.py` 覆盖）。取消、预算停止、账户错误照常向上抛。正文取数（`detail_data`）同样按组并行。
+- **实测**：隆基绿能首次研究 8 份 1,769 页 701 秒，宁德时代串行 1,317 页 1,201 秒；每 100 页阅读墙钟 51.6 → 13.0 秒；token 量不受影响。写正文仍按章节顺序（后一节参考前几节要点），未并行。
+- **数据库**：会话 JSONL 仍是唯一事实来源（AGENTS 约定的追加事件与 parentId 分支）。新增 `app/storage/research_index.py`，用标准库 sqlite3 建 research_runs / run_sources / tool_calls 三张表（外键、索引），`SessionStore.append` 写盘成功后同一步把本批条目投影进去（一批一个事务）；`PRAGMA user_version` 记表结构版本，不符或文件缺失时从全部 JSONL 重建；写索引失败只记日志，不影响 JSONL。提供 `GET /api/research/runs`（筛选）与 `/api/research/stats`（按对象汇总次数、token、缓存命中率、平均耗时）。查询全部参数绑定。真实历史重建：26 次运行、3,253 万 token。

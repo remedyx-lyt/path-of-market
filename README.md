@@ -17,7 +17,7 @@ Path of Market（市场之路）是一个基于大模型的个人财经研究工
 | 机制 | 做法 | 代码 |
 | --- | --- | --- |
 | Agent 循环 | 模型选工具 → 程序校验并执行 → 结果回传 → 模型决定补查还是写作；11 个工具，一轮可同时请求多个 | [agent_runner.py](apps/agent/app/services/agent_runner.py) |
-| 长文档阅读 | 整本分批读并记录逐页覆盖；输出超限自动缩批、从断点续读；扫描页用视觉模型补读 | [runner_reading.py](apps/agent/app/services/runner_reading.py) |
+| 长文档阅读 | 整本分批读并记录逐页覆盖；各批笔记互不依赖，同一份资料最多 4 批同时交给模型、按原文顺序提交（阅读提速约 4 倍）；输出超限自动缩批、从断点续读；扫描页用视觉模型补读 | [runner_reading.py](apps/agent/app/services/runner_reading.py) |
 | 上下文工程 | 完整工具结果存档，每轮只投影要点；接近上限时摘要较早历史，原始证据可回查；写作复用研究前缀以命中缓存 | [context_compaction.py](apps/agent/app/services/context_compaction.py) |
 | 会话与恢复 | 消息逐条追加到 JSONL（`id`/`parentId` 分支）并写执行检查点；中断或预算用尽后从保存处继续，已读资料不重读 | [session_recorder.py](apps/agent/app/services/session_recorder.py) · [research_recovery.py](apps/agent/app/services/research_recovery.py) · [sessions.py](apps/agent/app/storage/sessions.py) |
 | Harness 校验 | 提示词给软约束，程序硬核对：来源须已读、表格数字逐格对原文、图表 ID、预兆章节、截止日；格式问题自动整理，真实性严格把关 | [runner_report.py](apps/agent/app/services/runner_report.py) |
@@ -26,8 +26,9 @@ Path of Market（市场之路）是一个基于大模型的个人财经研究工
 | 数据工具 | 巨潮年报、AKShare 结构化财务、行情、MCP 网页搜索与正文 | [financial_db.py](apps/agent/app/tools/financial_db.py) · [public_web.py](apps/agent/app/tools/public_web.py) |
 | 预算与多模型 | 调用 / token / 时间上限并为写作预留；服务商差异档案，`.env` 切换 DeepSeek / OpenAI 兼容接口 | [runtime.py](apps/agent/app/services/runtime.py) · [config.py](apps/agent/app/core/config.py) |
 | 记忆 | 跨研究的经历与主题观察；偏好须用户确认才生效 | [user_memory.py](apps/agent/app/services/user_memory.py) · [memory.py](apps/agent/app/storage/memory.py) |
+| 数据库 | JSONL 是事实来源；SQLite 索引（运行、来源、工具调用三张表）在每次写盘后同步，用 SQL 做筛选和统计，可随时从 JSONL 重建 | [research_index.py](apps/agent/app/storage/research_index.py) |
 
-220 项离线测试（模型用脚本化假实现）+ 多家公司真实运行验收。
+228 项离线测试（模型用脚本化假实现）+ 多家公司真实运行验收。
 
 ## 特色：四个研究预兆
 
@@ -64,6 +65,8 @@ Path of Market（市场之路）是一个基于大模型的个人财经研究工
 | 费用 | 按 2026-10 DeepSeek 官方价格约 0.3–0.6 美元（闲时/高峰） |
 
 同一家公司再次研究会复用已有阅读记录，用量明显更少。
+
+2026-11 改为并行阅读后，同样从零开始的隆基绿能：8 份报告 1,769 页，**约 11.7 分钟**完成（上表宁德时代为串行阅读，1,317 页约 20 分钟）；每 100 页的阅读耗时从 51.6 秒降到 13.0 秒，token 用量不变。
 
 ## 深研室能做什么
 
@@ -113,6 +116,7 @@ Path of Market（市场之路）是一个基于大模型的个人财经研究工
 flowchart LR
   W[React 网页] -->|同源 /api| P[Python FastAPI · 8080]
   P --> S[会话 JSONL · 用户记忆 · 检查点]
+  S -. 写盘后同步 / 可重建 .-> D[(SQLite 查询索引<br/>运行 · 来源 · 工具调用)]
   P --> M[大模型<br/>DeepSeek / OpenAI 兼容]
   P --> T1[巨潮资讯<br/>年报 PDF]
   P --> T2[AKShare<br/>结构化财务]
@@ -154,7 +158,7 @@ flowchart LR
 
 - 只完成了深研室；追猎者、锐眼、板块地图仍在规划。
 - 只支持沪深 A 股公司研究，行业研究尚未完成；单用户、本机运行；启动脚本只在 Windows 验证过。
-- 第一次研究一家公司要整本读完多年年报，耗时约 20 分钟；同一家公司再研究会快很多。
+- 第一次研究一家公司要整本读完多年年报，耗时约 12 分钟（并行阅读后实测）；同一家公司再研究会快很多。
 - 结构化数据来自 AKShare 抓取的东方财富网页，可能是更正后的数值，接口稳定性与使用条款以数据源为准。
 - 程序核对的是“数字出现在来源中”，不是独立审计；预兆覆盖由模型自评再经程序核对章节与来源，内容是否充分仍需人工判断。
 

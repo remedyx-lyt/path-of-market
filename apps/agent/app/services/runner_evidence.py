@@ -175,12 +175,20 @@ class EvidenceMixin:
             return
         metadata, pages = await asyncio.to_thread(self.tools.store.loaded, identifier)
         selected = locate_detail_pages(pages)
-        for start in range(0, len(selected), 2):
-            try:
-                await self.extract({"documentId": identifier, "pages": selected[start : start + 2]}, origin="automatic_detail_extraction")
-            except ToolError as error:
-                self.business_gaps.append(metadata["title"] + "：" + error.message)
-                self.job.emit("data_gap", error.message, sourceId=identifier)
+        groups = [selected[start : start + 2] for start in range(0, len(selected), 2)]
+        # 各组页面的取数互不依赖，按阅读并发数分组同时进行；单组失败只记缺口，取消、预算停止与账户错误照常向上抛。
+        step = max(1, self.limits.reading_concurrency)
+        for start in range(0, len(groups), step):
+            results = await asyncio.gather(
+                *(self.extract({"documentId": identifier, "pages": group}, origin="automatic_detail_extraction") for group in groups[start : start + step]),
+                return_exceptions=True,
+            )
+            for result in results:
+                if isinstance(result, ToolError):
+                    self.business_gaps.append(metadata["title"] + "：" + result.message)
+                    self.job.emit("data_gap", result.message, sourceId=identifier)
+                elif isinstance(result, BaseException):
+                    raise result
         self.detail_checked.add(identifier)
         self.checkpoint()
 

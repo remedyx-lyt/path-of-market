@@ -6,6 +6,7 @@ import re
 from threading import Lock
 
 from app.storage import projections
+from app.storage.research_index import safe_record
 
 SESSION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ENTRY_TYPES = {"session", "event", "message", "context_edit", "report", "run_state", "continuation",
@@ -63,8 +64,9 @@ def _new_entries(session_id, entries, known):
 
 
 class SessionStore:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, index=None):
         self.directory = Path(directory).resolve()
+        self.index = index  # SQLite 查询索引（research_index.py）；JSONL 写盘成功后同步，失败不影响 JSONL
         self.directory.mkdir(parents=True, exist_ok=True)
         self._guard = Lock()
         self._locks = {}
@@ -98,6 +100,9 @@ class SessionStore:
         with self._guard:
             return sorted(set(self._by_run.values()))
 
+    def session_ids(self) -> list[str]:
+        return self._sessions()
+
     def session_for_run(self, run_id: str) -> str | None:
         with self._guard:
             return self._by_run.get(run_id)
@@ -125,6 +130,8 @@ class SessionStore:
                 self._ids[session_id] = known
                 with self._guard:
                     self._by_run.update({e["runId"]: session_id for e in batch.values() if isinstance(e.get("runId"), str) and e["runId"]})
+                if batch:
+                    safe_record(self.index, session_id, list(batch.values()))
             return len(batch)
 
     def load(self, session_id: str, *, memory_only=False) -> list[dict] | None:
