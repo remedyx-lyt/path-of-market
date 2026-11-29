@@ -56,6 +56,11 @@ class ParallelReading(RunnerFixture, unittest.IsolatedAsyncioTestCase):
         starts = self.first_pages(runner)
         self.assertEqual(starts, sorted(starts))  # 笔记顺序与原文顺序一致
         self.assertEqual(coverage["batches"], model.count("reading"))  # 无失败时每批只调一次模型
+        # 同时在途的调用各自带自己的编号结束：开始与结束事件一一配对（前端活动流按编号合并，不能有永远“进行中”的行）。
+        started = [e["modelCall"] for e in job.events if e["type"] == "model_started"]
+        finished = [e["modelCall"] for e in job.events if e["type"] == "model_finished"]
+        self.assertEqual(sorted(finished), sorted(started))
+        self.assertEqual(len(set(started)), len(started))
 
     async def test_concurrency_one_restores_serial_reading(self):
         model = SlowReader()

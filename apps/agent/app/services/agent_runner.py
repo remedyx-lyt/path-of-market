@@ -305,14 +305,16 @@ class AgentRunner(UserMemoryMixin, CompactionMixin, HistoryMixin, WebMixin, Read
         if context_characters(messages) > self.limits.max_context_characters:
             raise BudgetStop("context_budget")
         self.job.model_calls += 1
-        purpose = "整理上下文摘要" if compacting else self.model_purpose(tool_specs=tool_specs, reading=reading, visual=visual, write_only=write_only)
+        # 并行阅读时多个调用同时在途，job.model_calls 会被后发的调用继续加；结束事件必须用本次调用自己的编号，前端靠它配对开始/结束。
+        call_number = self.job.model_calls
+        purpose ="整理上下文摘要" if compacting else self.model_purpose(tool_specs=tool_specs, reading=reading, visual=visual, write_only=write_only)
         started = time.monotonic()
         # 多预兆报告允许更长：每个预兆追加输出预算，不为篇幅牺牲预兆分析。
         report_tokens = self.limits.report_tokens + 2500 * len(self.job.request.omens)
         output_tokens = self.settings.reading_max_tokens if reading else report_tokens if report else 6500
         if output_limit is not None:
             output_tokens = min(output_tokens, output_limit)
-        self.job.emit("model_started", purpose, modelCall=self.job.model_calls, purpose=purpose, outputTokenLimit=output_tokens)
+        self.job.emit("model_started", purpose, modelCall=call_number, purpose=purpose, outputTokenLimit=output_tokens)
         # 累计预算以供应商实际用量记账，下一调用前检查；单次也有明确输出/时间上限。
         # 写作/复核输出整篇报告，使用单独的等待上限；研究轮次仍用较短上限。
         settings = replace(self.settings, timeout_seconds=self.settings.report_timeout_seconds) if report else self.settings
@@ -329,7 +331,7 @@ class AgentRunner(UserMemoryMixin, CompactionMixin, HistoryMixin, WebMixin, Read
             reason = getattr(error, "finish_reason", None)
             detail = "输出达到上限" if reason == "length" else error.message
             self.job.emit(
-                "model_failed", f"{purpose}未完成：{detail}", modelCall=self.job.model_calls, purpose=purpose,
+                "model_failed", f"{purpose}未完成：{detail}", modelCall=call_number, purpose=purpose,
                 errorCode=error.code, finishReason=reason, usage=usage, outputTokenLimit=output_tokens,
                 durationMs=round((time.monotonic() - started) * 1000),
             )
@@ -338,7 +340,7 @@ class AgentRunner(UserMemoryMixin, CompactionMixin, HistoryMixin, WebMixin, Read
         self.job.emit(
             "model_finished",
             f"{purpose}完成",
-            modelCall=self.job.model_calls,
+            modelCall=call_number,
             purpose=purpose,
             usage=usage,
             durationMs=round((time.monotonic() - started) * 1000),
