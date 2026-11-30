@@ -12,7 +12,7 @@
 
 ## 一句话状态
 
-**2026-11-30 接入 CI 与代码检查。** 新增 `.github/workflows/ci.yml`：推送到 main 或提 PR 时，GitHub 在干净的 Windows 机器上装依赖，跑 ruff 与 228 项离线测试；另在 Linux 上跑前端 `tsc` 类型检查。首次 ruff 扫出 28 处：10 处未使用导入已删；2 处闭包引用循环变量（`runner_web.py` 的 `parse`、`runner_writing.py` 的章节解析 lambda）核对为同轮内使用、并非现存 bug，改为显式绑定防止日后误改；一行多句（E701/E702）属项目紧凑写法、测试里的 sys.path 导入加 noqa；`zip()` 未写 strict=（B905，6 处）暂忽略，后续逐处评估。本地 228 项测试、ruff、前端类型检查通过；**CI 尚未在 GitHub 上实际运行**（本地提交未推送）。**下一步**：用户推送后看 Actions 页首次结果；之后按新流程（grill-with-docs → to-spec → to-tickets → 每票新会话 implement）做写作阶段上下文压缩。
+**2026-11-30 接入 CI 与代码检查。** 新增 `.github/workflows/ci.yml`：推送到 main 或提 PR 时，GitHub 在干净的 Windows 机器上装依赖，跑 ruff 与 228 项离线测试；另在 Linux 上跑前端 `tsc` 类型检查。首次 ruff 扫出 28 处：10 处未使用导入已删；2 处闭包引用循环变量（`runner_web.py` 的 `parse`、`runner_writing.py` 的章节解析 lambda）核对为同轮内使用、并非现存 bug，改为显式绑定防止日后误改；一行多句（E701/E702）属项目紧凑写法、测试里的 sys.path 导入加 noqa；`zip()` 未写 strict=（B905，6 处）暂忽略，后续逐处评估。本地 228 项测试、ruff、前端类型检查通过；已推送，GitHub 首次运行（run 46365380174）两项均通过。**下一步**：按新流程（grill-with-docs → to-spec → to-tickets → 每票新会话 implement）做写作阶段上下文压缩。
 
 **2026-11-29 研究提速 + 接入数据库（F24、F25）。** 按真实运行拆时间：首次研究 56% 时间在逐批串行阅读，Skill 只占 2%，因此不做 Skill 树，改为阅读窗口：同一资料最多 4 批同时交给模型、按原文顺序提交。隆基绿能首次研究（8 份 1,769 页）701 秒完成，宁德时代串行时 1,317 页 1,201 秒；每 100 页阅读 51.6→13.0 秒，token 不变。另新增 SQLite 查询索引（运行、来源、工具调用三张表，JSONL 仍是事实来源，可重建），`/api/research/runs`、`/api/research/stats`；真实历史重建 26 次运行。228 项单测通过。
 
