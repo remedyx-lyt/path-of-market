@@ -5,6 +5,7 @@
 | 项 | 状态 |
 | --- | --- |
 | GitHub Actions：ruff + 228 项离线测试（Windows）、前端类型检查（Linux） | 完成，GitHub 首次运行通过（run 46365380174） |
+| mattpocock-skills 仓库配置（本地票、默认分诊标签、单一上下文） | 完成，见 `docs/agents/` |
 | ruff 首轮 28 处问题 | 22 处修复或按项目写法忽略；B905（zip strict，6 处）待逐处评估 |
 
 ## 当前任务 · 后端迁移到 Python（2026-11-18）

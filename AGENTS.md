@@ -9,3 +9,17 @@
 - 每次只完成当前明确任务，运行相关检查，更新进度和任务板，并保存本地 Git。密钥、PDF 缓存与私人研究结果不提交；不输出 `.env` 内容。
 - 完成 Agent 核心更新后向用户提供学习交接：改了什么、为什么、程序中具体文件/入口、调用关系、已实现与待接线的区别、验证情况。新增工具逐个说明名称和用途，给可点击代码位置。
 - 前端改动先读 `docs/design-style.md`。来源、工具调用和已实现状态必须真实。
+
+## Agent skills
+
+### Issue tracker
+
+规格与任务票以本地 Markdown 存在 `.scratch/<功能名>/`（一张票一个文件）。See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+使用默认五个分诊角色（needs-triage、needs-info、ready-for-agent、ready-for-human、wontfix），记在票文件的 `Status:` 行。See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+单一上下文：根目录 `GLOSSARY.md` + `docs/adr/`（按需由 grill-with-docs / domain-modeling 创建）。See `docs/agents/domain.md`.
