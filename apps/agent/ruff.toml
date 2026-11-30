@@ -1,8 +1,11 @@
-# 代码风格：ruff format 统一格式，ruff check 查未使用的导入/变量等明显问题。
-# 本机可选安装：.\.venv\Scripts\python.exe -m pip install ruff，然后在 apps/agent 下运行 ruff format app 与 ruff check app。
+# 代码风格：ruff check 查未使用的导入/变量、可疑写法等明显问题；CI（.github/workflows/ci.yml）每次推送都会运行。
+# 本机：.\.venv\Scripts\python.exe -m pip install ruff，然后在 apps/agent 下运行 python -m ruff check app tests。
 line-length = 140
 target-version = "py313"
 
 [lint]
 select = ["E", "F", "W", "B"]
-ignore = ["E501", "E731", "B008", "B904"]
+# E501 行长、E731 lambda 赋值、E701/E702 一行多句：项目沿用紧凑写法，不当作问题。
+# B008/B904：FastAPI 依赖注入与异常转换的惯用写法。
+# B905 zip() 未写 strict=：现有调用的长度差异未逐个核对，暂不改变行为，后续再逐处评估。
+ignore = ["E501", "E731", "E701", "E702", "B008", "B904", "B905"]

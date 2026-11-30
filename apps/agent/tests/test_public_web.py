@@ -1,16 +1,12 @@
-import asyncio
-from dataclasses import replace
 import json
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import patch
 
-from tests.support import RunnerFixture, FakeModel, USAGE, tool_call
+from tests.support import RunnerFixture, FakeModel
 from tests.mcp_fixture import make_server
 from app.core.config import ModelServiceError
 from app.schemas.agent import Citation
-from app.services.model_json import stable_key
 from app.services.research_recovery import load_recovery
 from app.services.runner_web import WEB_READ_SYSTEM
 from app.tools.contracts import ToolError

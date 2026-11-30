@@ -1,0 +1,49 @@
+# 持续集成（CI）：每次推送到 main 或提 PR，GitHub 都开一台干净的 Windows 机器，
+# 从零安装依赖，跑代码检查与全部离线测试，结果以 ✅/❌ 显示在提交旁边。
+# 用 Windows 是因为依赖清单在 Python 3.14 / Windows 上验证过（含 pywin32）。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  agent:
+    name: Python 后端（ruff + 离线测试）
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: apps/agent/requirements.txt
+      - name: 安装依赖
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install ruff==0.17.6
+      - name: 代码检查（ruff）
+        run: python -m ruff check app tests
+      - name: 离线测试
+        run: python -m unittest discover -s tests -t tests
+
+  web:
+    name: 前端（TypeScript 类型检查）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - name: 类型检查
+        run: npm run check

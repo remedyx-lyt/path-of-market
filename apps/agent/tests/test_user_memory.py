@@ -1,6 +1,5 @@
 """M2-2：按需上下文、偏好/观察区分、跨会话读取、来源与失败边界；无真实API。"""
 from copy import deepcopy
-import json
 from types import SimpleNamespace
 import unittest
 

@@ -6,7 +6,7 @@ import unittest
 from support import RunnerFixture, SETTINGS, USAGE, DOC_ID, tool_call
 from app.core.config import ModelServiceError
 from app.services.agent_runner import AgentRunner
-from app.services.context_compaction import COMPACTION_SYSTEM, ContextMessages, size, safe_cuts
+from app.services.context_compaction import COMPACTION_SYSTEM, size, safe_cuts
 from app.services.research_jobs import ResearchJob
 from app.services.research_recovery import load_recovery, current_messages
 from app.services.session_recorder import RecordedMessages, SessionRecorder

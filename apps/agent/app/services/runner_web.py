@@ -103,7 +103,7 @@ class WebMixin:
             messages = [{"role": "system", "content": WEB_READ_SYSTEM}, {"role": "user", "content": json.dumps(task, ensure_ascii=False)}]
             key = stable_key({"messages": messages, "sha256": snapshot["sha256"], "model": self.settings.model, "version": 1, **provider_key(self.settings)})
 
-            def parse(value):
+            def parse(value, segment=segment):  # 绑定本轮分段号，闭包不随循环变量变化
                 note = ReadingNote.model_validate_json(value) if isinstance(value, str) else ReadingNote.model_validate(value)
                 if any(set(f.pages) != {segment} for f in note.facts):
                     raise ValueError("网页笔记引用了当前分段以外的内容")

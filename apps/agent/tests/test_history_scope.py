@@ -1,5 +1,5 @@
 import unittest
-from tests.support import RunnerFixture, FakeModel, DOC_ID, fixtures
+from tests.support import RunnerFixture, FakeModel, fixtures
 from app.core.research_history import history_scope
 from app.schemas.agent import AgentResearchRequest
 from app.services.runtime import RunLimits

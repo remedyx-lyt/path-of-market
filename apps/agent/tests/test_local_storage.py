@@ -13,9 +13,9 @@ from uuid import uuid4
 
 AGENT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(AGENT))
-from app.storage import writer_lease
-from app.storage.memory import MemoryConflict, MemoryStore, MemoryUnavailable
-from app.storage.sessions import SessionStore
+from app.storage import writer_lease  # noqa: E402  先把 apps/agent 加入 sys.path 再导入
+from app.storage.memory import MemoryConflict, MemoryStore, MemoryUnavailable  # noqa: E402
+from app.storage.sessions import SessionStore  # noqa: E402
 
 FIXTURES = AGENT.parents[1] / "scripts/backend_contract/fixtures/sessions"
 

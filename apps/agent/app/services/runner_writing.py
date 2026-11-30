@@ -150,7 +150,7 @@ class WritingMixin:
                 '{"heading":"标题","content":"约1000至2000字的中文分析","topics":[],"omens":[],"citations":[{"sourceId":"实际来源","page":null}],"chartIds":[],"businessIds":[],"visual":null}。'
                 "只用实际已读证据，区分事实、计算与假设；选有用的实际图表ID；本步不输出数据表。不要复述其他章节。"
             )
-            section = await self.writing_json(prompt, lambda body: self.parse_section(body, planned), label=f"第{index + 1}节", token_limit=6000)
+            section = await self.writing_json(prompt, lambda body, planned=planned: self.parse_section(body, planned), label=f"第{index + 1}节", token_limit=6000)
             state["sections"].append(section)
             self.save_writing()
             self.job.emit("writing_section_saved", "已保存：" + planned["heading"], index=index, title=planned["heading"],
